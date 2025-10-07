@@ -1,7 +1,5 @@
 ﻿using DiscUtils.Streams;
 using System;
-using System.Collections.Generic;
-using System.Text;
 
 namespace DiscUtils.Core.HfsWrapper
 {

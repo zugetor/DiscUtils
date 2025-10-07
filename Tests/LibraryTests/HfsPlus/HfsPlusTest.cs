@@ -27,6 +27,7 @@ using DiscUtils.Setup;
 using DiscUtils.Streams;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using Xunit;
 
@@ -84,6 +85,21 @@ namespace LibraryTests.HfsPlus
 
                             Assert.True(buffer1.Take(bytesRead1).SequenceEqual(buffer2.Take(bytesRead2)));
                         }
+
+                        string hash1;
+                        string hash2;
+                        using (var sha = SHA256.Create())
+                        {
+                            hash1 = ToHex(sha.ComputeHash(buffer1));
+                            hash2 = ToHex(sha.ComputeHash(buffer2));
+                        }
+
+                        Assert.Equal(hash1, hash2);
+
+                        // Compare to expected
+                        string expected = "e695305cfd4701e0c4c69d98eb51cbb279ff2cd667f36d632b23edc7e0199ef8";
+                        Assert.True(expected.Length == 64, "Expected SHA-256 hex must be 64 hex chars.");
+                        Assert.Equal(expected, hash1);
                     }
                 }
             }
@@ -137,10 +153,32 @@ namespace LibraryTests.HfsPlus
 
                                 Assert.True(buffer1.Take(bytesRead1).SequenceEqual(buffer2.Take(bytesRead2)));
                             }
+
+                            string hash1;
+                            string hash2;
+                            using (var sha = SHA256.Create())
+                            {
+                                hash1 = ToHex(sha.ComputeHash(buffer1));
+                                hash2 = ToHex(sha.ComputeHash(buffer2));
+                            }
+
+                            Assert.Equal(hash1, hash2);
+
+                            // Compare to expected
+                            string expected = "de23fc65b5f2970d8261ae4ed6f339ef1249529bc10264971c4133e9c1ae7b75";
+                            Assert.True(expected.Length == 64, "Expected SHA-256 hex must be 64 hex chars.");
+                            Assert.Equal(expected, hash1);
                         }
                     }
                 }
             }
+        }
+
+        private static string ToHex(byte[] bytes)
+        {
+            var sb = new StringBuilder(bytes.Length * 2);
+            foreach (var b in bytes) sb.Append(b.ToString("x2"));
+            return sb.ToString();
         }
 #endif
     }

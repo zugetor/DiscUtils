@@ -109,25 +109,59 @@ namespace DiscUtils.ApplePartitionMap
 
         public override SparseStream Open()
         {
-            long startPosition = PhysicalBlockStart * BlockSize;
-            long partLength = LogicalBlocks;
+            long partitionStart = PhysicalBlockStart * BlockSize;
+            long partitionLength = LogicalBlocks;
             if (LogicalBlocks == 0)
             {
-                partLength = ((BootBlock > LogicalBlockStart) ? BootBlock : PhysicalBlocks) - LogicalBlockStart;
+                partitionLength = ((BootBlock > LogicalBlockStart) ? BootBlock : PhysicalBlocks) - LogicalBlockStart;
             }
-            partLength = partLength * BlockSize;
+            partitionLength *= BlockSize;
 
-            _diskStream.Position = startPosition + 1024;
-            byte[] headerBuf = StreamUtilities.ReadExact(_diskStream, 512);
-            VolumeHeader hdr = new VolumeHeader();
-            hdr.ReadFrom(headerBuf, 0);
-            if (hdr.IsValid)
+            const int wrapperHeaderOffset = 1024;
+            const int wrapperHeaderSize = 512;
+
+            if (partitionLength >= wrapperHeaderOffset + wrapperHeaderSize
+                && string.Equals(Type, "Apple_HFS", StringComparison.Ordinal))
             {
-                ExtDescriptor ext = hdr.DrEmbedExtent;
-                startPosition = startPosition + ((hdr.DrAlBlSt * BlockSize) + (ext.FirstAllocationBlock * (long)hdr.DrAlBlkSiz));
-                partLength = ext.NumberOfAllocationBlocks * (long)hdr.DrAlBlkSiz;
+                long headerPosition = partitionStart + wrapperHeaderOffset;
+                if (headerPosition + wrapperHeaderSize <= _diskStream.Length)
+                {
+                    long previousPosition = _diskStream.Position;
+                    try
+                    {
+                        _diskStream.Position = headerPosition;
+                        byte[] headerBuf = StreamUtilities.ReadExact(_diskStream, wrapperHeaderSize);
+                        VolumeHeader header = new VolumeHeader();
+                        header.ReadFrom(headerBuf, 0);
+                        if (header.IsValid && header.DrAlBlkSiz != 0 && header.DrEmbedExtent != null)
+                        {
+                            ExtDescriptor extent = header.DrEmbedExtent;
+                            long embeddedStart = partitionStart + (header.DrAlBlSt * (long)BlockSize)
+                                + (extent.FirstAllocationBlock * (long)header.DrAlBlkSiz);
+                            long embeddedLength = extent.NumberOfAllocationBlocks * (long)header.DrAlBlkSiz;
+                            long partitionEnd = partitionStart + partitionLength;
+
+                            if (embeddedLength > 0
+                                && embeddedStart >= partitionStart
+                                && embeddedStart + embeddedLength <= partitionEnd)
+                            {
+                                partitionStart = embeddedStart;
+                                partitionLength = embeddedLength;
+                            }
+                        }
+                    }
+                    catch (EndOfStreamException)
+                    {
+                        // Truncated image, ignore wrapper detection.
+                    }
+                    finally
+                    {
+                        _diskStream.Position = previousPosition;
+                    }
+                }
             }
-            return new SubStream(_diskStream, startPosition, partLength);
+
+            return new SubStream(_diskStream, partitionStart, partitionLength);
         }
     }
 }
